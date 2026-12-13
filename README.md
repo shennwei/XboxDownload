@@ -3,7 +3,7 @@
 
 Target Framework: .NET 10.0, Avalonia 12
 
-> Docker 无界面版（网页配置，适合 NAS / 软路由 7×24 常开）：见 [README-Docker.md](README-Docker.md)
+> Docker 无界面版（网页配置，适合 NAS / 软路由 7×24 常开）：见下文「4.Docker 无界面版」，详细说明见 [README-Docker.md](README-Docker.md)
 
 获取微软商店应用游戏下载链接
 ---
@@ -133,6 +133,82 @@ address=/d2.xboxlive.com/Akamai IP
 address=/dlassets.xboxlive.com/Akamai IP
 address=/dlassets2.xboxlive.com/Akamai IP
 ```
+
+4.Docker 无界面版（NAS / 软路由 7×24 常开）
+---
+桌面版需要开一个 Windows 窗口，如果想长期给 Xbox / PS / Switch / PC 加速，可以只跑 Docker 里的**无界面版**：内置 DNS 与 HTTP 跳转服务，容器启动即自动接管，所有配置都在浏览器里完成，适合 NAS、软路由、小主机常开。
+
+- 网页配置：`http://<容器IP>:8080`
+- 镜像：多阶段构建 + 自包含单文件，约 **35–45 MB**，支持 amd64 / arm64
+- 配置持久化：`/config/config.json`，挂载出来即可备份迁移
+- 端口：`53/udp`（DNS）、`80/tcp`（HTTP 跳转）、`8080/tcp`（网页）
+
+功能：DNS 接管（按规则应答 Xbox / 微软商店 / PS / NS / EA / 战网域名）、`*.xboxlive.com` 302 跳转到国内 `*.xboxlive.cn`、直连 CDN IP 模式、自定义 hosts、下载链接捕获、本地回传、运行日志、网页访问密码。
+
+> 桌面版的商店搜索、测速、硬盘转换、USB 监听、自动修改本机 DNS、HTTPS 中间人等功能没有搬过来，完整差异见 [README-Docker.md](README-Docker.md)。
+
+### 快速开始（macvlan，推荐）
+
+macvlan 让容器在局域网里拿到**独立 IP**，53/80 都归它，不和 NAS 的网页、dnsmasq 抢端口。
+
+```bash
+ip -4 addr show            # 查局域网网卡，如 enp1s0
+ip route | grep default    # 查真实网关，如 192.168.1.1
+```
+
+`XboxDownload.Web/docker-compose.yml` 已内置 macvlan 网络，**不需要先 `docker network create`**，改文件顶部 5 个值（或在同目录建 `.env` 写同名变量）：
+
+| 变量 | 说明 | 示例 |
+|---|---|---|
+| `PARENT_IFACE` | 接局域网的物理网卡 | `enp1s0` / `eth0` / `br-lan` |
+| `LAN_SUBNET` | 局域网网段 | `192.168.1.0/24` |
+| `LAN_GATEWAY` | 路由器网关，必须是 `ip route \| grep default` 显示的地址 | `192.168.1.1` |
+| `IP_RANGE` | 留给容器的地址池（避开 DHCP 池） | `192.168.1.16/28` |
+| `CONTAINER_IP` | 容器 IP，必须落在 `IP_RANGE` 内 | `192.168.1.20` |
+
+```bash
+cd XboxDownload.Web
+docker compose up -d --build
+```
+
+然后同局域网手机/电脑打开 `http://192.168.1.20:8080`，把 Xbox 的**主 DNS 设为容器 IP、辅助 DNS 留空**，并在路由器关闭 IPv6 即可开始下载（PS / Switch / PC 同理）。
+
+### 网络方案选择
+
+| 方案 | 设备 DNS 填 | 端口冲突 | 宿主机访问网页 | 适用 |
+|---|---|---|---|---|
+| **macvlan**（推荐） | 容器 IP | 无 | 默认不行（用手机/PC 访问） | NAS / 软路由 / Linux 小主机 |
+| host | 宿主机 LAN IP | 与宿主机共享 53/80 | 可以 | 宿主机没有 DNS/80 服务 |
+| bridge + 端口映射 | 宿主机 LAN IP | 宿主 53/80 需空闲 | 可以 | Docker Desktop（Win/Mac） |
+
+已有 macvlan 网络可把 compose 里的 `networks.lan` 改成 `external: true` 复用；想同时在宿主机打开网页，用「双网络」写法（macvlan + bridge）。
+
+### 飞牛 fnOS 部署
+
+飞牛网页端不支持新建 macvlan 网络，但支持在 compose 里直接定义（本项目已内置）：
+
+1. `设置 → 系统设置 → SSH` 开启 SSH，用管理员账号登录
+2. `ip -4 addr show` 确认网卡名（常见 `enp1s0`、`enp4s0`、`eth0`），填入 `PARENT_IFACE`
+3. 把整个 `XboxDownload.Web` 目录传到 NAS，如 `/vol1/1000/docker/xboxdownload`
+4. `cd /vol1/1000/docker/xboxdownload && docker compose up -d --build`
+5. 手机/电脑打开 `http://<容器IP>:8080`
+
+不想在 NAS 上编译，可以在 PC 上构建后导入镜像（飞牛 `Docker → 镜像 → 导入` 支持 tar）：
+
+```bash
+# PC 上执行（x86 NAS 用 linux/amd64，ARM NAS 用 linux/arm64）
+docker build --platform linux/amd64 -t xboxdownload-web:latest .
+docker save xboxdownload-web:latest -o xboxdownload-web.tar
+```
+
+导入后把 compose 里的 `build: .` 去掉、只保留 `image: xboxdownload-web:latest` 再启动。
+
+> 注意：Linux 宿主机默认访问不到自己 macvlan 容器的网页（内核限制），在 NAS 本机打不开属正常，换一台设备访问。
+
+### 更多说明
+
+网页各配置项含义、验证是否生效、双网络与 macvlan shim 写法、常见问题排查、日志轮转与镜像体积，见 [README-Docker.md](README-Docker.md)。
+
 
 关于
 ---
