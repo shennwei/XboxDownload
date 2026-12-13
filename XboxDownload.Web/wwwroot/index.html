@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Xbox 下载助手 · Docker</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <span class="logo">X</span>
+        <div class="brand-text">
+            <h1>Xbox 下载助手</h1>
+            <p>Docker 轻量版 · <span id="version">1.0.0</span></p>
+        </div>
+    </div>
+    <div class="toolbar">
+        <span id="serviceState" class="pill">读取中…</span>
+        <button class="btn ghost" id="btnStart">开始</button>
+        <button class="btn ghost" id="btnStop">停止</button>
+        <button class="btn ghost" id="btnRestart">重启</button>
+        <button class="btn primary" id="btnSave">保存并应用</button>
+    </div>
+</header>
+
+<nav class="tabs">
+    <button class="tab active" data-tab="status">运行状态</button>
+    <button class="tab" data-tab="accelerate">加速配置</button>
+    <button class="tab" data-tab="advanced">高级设置</button>
+    <button class="tab" data-tab="logs">运行日志</button>
+    <button class="tab" data-tab="links">下载链接</button>
+</nav>
+
+<main>
+    <section id="tab-status" class="panel active">
+        <div class="cards">
+            <div class="card">
+                <span class="card-label">DNS 服务</span>
+                <strong id="dnsState">—</strong>
+                <span class="card-sub" id="dnsSub"></span>
+            </div>
+            <div class="card">
+                <span class="card-label">HTTP 服务</span>
+                <strong id="httpState">—</strong>
+                <span class="card-sub" id="httpSub"></span>
+            </div>
+            <div class="card">
+                <span class="card-label">网页端口</span>
+                <strong id="webState">—</strong>
+                <span class="card-sub" id="webSub"></span>
+            </div>
+            <div class="card">
+                <span class="card-label">运行时长</span>
+                <strong id="uptime">—</strong>
+                <span class="card-sub" id="configPath"></span>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>设备 DNS 设置</h2>
+            <p>把游戏主机 / PC 的 DNS 改成下面这个地址（主 DNS 填它，<b>辅助 DNS 留空</b>），并在路由器中关闭 IPv6。</p>
+            <div class="copy-row">
+                <code id="dnsAddress">—</code>
+                <button class="btn ghost" data-copy-target="dnsAddress">复制</button>
+            </div>
+            <ol class="hint-list">
+                <li>Xbox：设置 → 常规 → 网络设置 → 高级设置 → DNS 设置 → 手动</li>
+                <li>PS / Switch / PC 同理，都填上面这个地址</li>
+                <li>改完重启主机或重新应用网络设置，再继续下载</li>
+            </ol>
+        </div>
+
+        <div class="box" id="modeHint"></div>
+    </section>
+
+    <section id="tab-accelerate" class="panel">
+        <div class="box">
+            <h2>Xbox 下载加速</h2>
+            <div class="grid">
+                <label>加速模式
+                    <select id="xboxMode">
+                        <option value="redirect">HTTP 跳转（推荐，需要 80 端口）</option>
+                        <option value="direct">直连 CDN IP（只开 53 也能用）</option>
+                    </select>
+                </label>
+                <label>跳转 IP（留空 = 自动使用客户端访问到的本机地址）
+                    <input id="redirectIp" placeholder="例如 192.168.1.20">
+                </label>
+                <label>Xbox 全球 CDN IP（跳转模式下可留空）
+                    <input id="xboxGlobalIp" placeholder="例如 1.2.3.4，多个用逗号分隔">
+                </label>
+                <label>Xbox 国内 CDN IP（留空 = 走上游解析）
+                    <input id="xboxCnIp" placeholder="assets*.xboxlive.cn">
+                </label>
+                <label>微软商店 / Xbox App IP（留空 = 不接管）
+                    <input id="xboxAppIp" placeholder="dl.delivery.mp.microsoft.com">
+                </label>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>其它平台（可选）</h2>
+            <div class="grid">
+                <label>PlayStation IP<input id="psIp" placeholder="留空 = 不接管"></label>
+                <label>Nintendo Switch IP<input id="nsIp" placeholder="留空 = 不接管"></label>
+                <label>EA IP<input id="eaIp" placeholder="留空 = 不接管"></label>
+                <label>战网 IP<input id="battleIp" placeholder="留空 = 不接管"></label>
+            </div>
+            <p class="hint">留空表示不接管该平台域名，走正常 DNS 解析；填写后相当于给设备改了 hosts，只需 DNS 即可生效。</p>
+        </div>
+    </section>
+
+    <section id="tab-advanced" class="panel">
+        <div class="box">
+            <h2>DNS</h2>
+            <div class="grid">
+                <label>上游 DNS
+                    <input id="dnsUpstream" placeholder="留空 = 自动读取容器 /etc/resolv.conf">
+                </label>
+                <label>DNS 端口<input id="dnsPort" type="number" min="1" max="65535"></label>
+                <label>DNS 监听地址<input id="dnsListen"></label>
+                <label class="switch"><input type="checkbox" id="dnsEnabled">启用 DNS 服务</label>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>HTTP</h2>
+            <div class="grid">
+                <label>HTTP 端口<input id="httpPort" type="number" min="1" max="65535"></label>
+                <label>本地回传目录（可选）<input id="uploadPath" placeholder="容器内路径，例如 /upload"></label>
+                <label class="switch"><input type="checkbox" id="httpEnabled">启用 HTTP 服务</label>
+                <label class="switch"><input type="checkbox" id="showLinks">显示下载链接（assets1 → assets2）</label>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>网页</h2>
+            <div class="grid">
+                <label>网页端口（修改后需重启容器）<input id="webPort" type="number" min="1" max="65535"></label>
+                <label>网页访问密码（留空 = 不验证）<input id="webPassword" type="password" autocomplete="new-password"></label>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>其它</h2>
+            <div class="grid">
+                <label class="switch"><input type="checkbox" id="filterIpv6">丢弃所有 AAAA 查询（强制 IPv4）</label>
+                <label class="switch"><input type="checkbox" id="loggingEnabled">记录运行日志</label>
+            </div>
+        </div>
+
+        <div class="box">
+            <h2>自定义 hosts</h2>
+            <p class="hint">每行一条：<code>IP 域名 [域名...]</code>，支持 <code>*.example.com</code> 通配符，<code>#</code> 之后为注释。</p>
+            <textarea id="customHosts" rows="8" spellcheck="false" placeholder="1.2.3.4 example.com&#10;5.6.7.8 *.example.net"></textarea>
+        </div>
+    </section>
+
+    <section id="tab-logs" class="panel">
+        <div class="box">
+            <div class="box-head">
+                <h2>运行日志</h2>
+                <div class="box-actions">
+                    <label class="switch small"><input type="checkbox" id="autoScroll" checked>自动滚动</label>
+                    <button class="btn ghost" id="btnClearLogs">清空</button>
+                </div>
+            </div>
+            <div class="log" id="logList"></div>
+        </div>
+    </section>
+
+    <section id="tab-links" class="panel">
+        <div class="box">
+            <div class="box-head">
+                <h2>捕获的下载链接</h2>
+                <button class="btn ghost" id="btnClearLinks">清空</button>
+            </div>
+            <p class="hint">在 Xbox 上开始下载后，这里会出现下载地址，可复制到 PC 下载工具使用。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr><th>链接</th><th>次数</th><th>首次</th><th></th></tr>
+                    </thead>
+                    <tbody id="linkList"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<div id="toast" class="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

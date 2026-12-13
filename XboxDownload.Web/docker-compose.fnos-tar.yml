@@ -1,0 +1,50 @@
+# 飞牛 fnOS · 从 tar 导入镜像后启动（不需要 build，不需要拉取镜像）
+#
+# 使用前：
+#   1) PC 上构建并导出：
+#        docker build --platform linux/amd64 -t xboxdownload-web:latest .
+#        docker save xboxdownload-web:latest -o xboxdownload-web.tar
+#   2) 飞牛「Docker → 镜像 → 导入」选择该 tar
+#   3) 飞牛 SSH 里执行 docker images | grep xboxdownload
+#      确认镜像名和 tag 与下面 image: 完全一致，不一致就改下面或 docker tag 一下
+#   4) 按你的局域网修改 networks 里的 parent / subnet / gateway / ip_range / ipv4_address
+#   5) 启动：docker compose -f docker-compose.fnos-tar.yml up -d
+#      （或在飞牛「Docker → Compose → 新增项目」里粘贴本文件内容）
+#
+# 网页访问：http://192.168.1.20:8080（从手机/电脑访问，飞牛本机访问不到是正常的）
+# Xbox DNS：192.168.1.20（主 DNS，辅助留空），路由器关闭 IPv6
+
+services:
+  xboxdownload:
+    image: xboxdownload-web:latest
+    container_name: xboxdownload
+    restart: unless-stopped
+    # 限制 docker logs 体积，避免长期运行把磁盘写满
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - /vol1/1000/docker/xboxdownload/config:/config
+      # 需要“PC 回传”时取消注释，并在网页「高级设置 → 本地回传目录」填 /upload
+      # - /vol1/1000/downloads:/upload:ro
+    networks:
+      lan:
+        ipv4_address: 192.168.1.20
+
+networks:
+  lan:
+    driver: macvlan
+    driver_opts:
+      # 飞牛网卡名用 ip -br addr 查看，常见 enp2s0 / eno1 / eth0 / bond0 / br0
+      # 注意：报 "invalid subinterface vlan name xxx" 就是这里填的网卡名不存在
+      parent: enp6s18
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24
+          # 必须等于宿主机 ip route | grep default 显示的网关（不一定是 .1）
+          gateway: 192.168.1.2
+          ip_range: 192.168.1.16/28

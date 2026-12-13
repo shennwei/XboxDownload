@@ -1,0 +1,57 @@
+# macvlan 部署（推荐）：容器拥有独立局域网 IP，53/80 不与宿主机/飞牛系统服务冲突
+#
+# 本文件把 macvlan 网络直接定义在 compose 里，不需要事先执行 docker network create，
+# 飞牛 fnOS / 群晖等“网页端不支持新建 macvlan 网络”的 NAS 也能直接用。
+#
+# 只需要改下面 5 个值（也可以在同目录 .env 里设置同名变量）：
+#   PARENT_IFACE  宿主机网卡名：飞牛一般是 enp1s0 / enp4s0 / eth0
+#                 OpenWrt 是 br-lan，群晖是 ovs_eth0，Unraid 是 br0
+#   LAN_SUBNET    局域网网段，例如 192.168.1.0/24
+#   LAN_GATEWAY   路由器网关，例如 192.168.1.1
+#   IP_RANGE      留给容器的地址池，不要和 DHCP 池重叠
+#   CONTAINER_IP  给容器分配的空闲 IP，必须落在 IP_RANGE 内
+#
+# 查看网卡名：ip addr    或    ifconfig
+
+services:
+  xboxdownload:
+    build: .
+    image: xboxdownload-web:latest
+    container_name: xboxdownload
+    restart: unless-stopped
+    # 限制 docker logs 体积（默认 json-file 不轮转，会一直增长）
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./config:/config
+      # 需要“PC 回传”时取消注释，然后在网页「高级设置 → 本地回传目录」填 /upload
+      # 飞牛上的下载目录示例：/vol1/1000/downloads
+      # - /vol1/1000/downloads:/upload:ro
+    networks:
+      lan:
+        ipv4_address: ${CONTAINER_IP:-192.168.1.20}
+
+networks:
+  lan:
+    driver: macvlan
+    driver_opts:
+      parent: ${PARENT_IFACE:-eth0}
+    ipam:
+      config:
+        - subnet: ${LAN_SUBNET:-192.168.1.0/24}
+          gateway: ${LAN_GATEWAY:-192.168.1.1}
+          ip_range: ${IP_RANGE:-192.168.1.16/28}
+
+# 说明：
+# 1. 容器在局域网里就像一台独立设备，Xbox 的 DNS 直接填 CONTAINER_IP。
+# 2. 宿主机默认无法访问 macvlan 容器（Linux 内核限制），网页从同一局域网的手机/电脑打开：
+#       http://192.168.1.20:8080
+#    飞牛上同样如此，不要在飞牛本机浏览器里试。
+# 3. 不需要 ports 映射；53/udp、80/tcp、8080/tcp 都监听在容器自己的 IP 上。
+# 4. 如果已经用 docker network create 建过 macvlan 网络，也可以把 networks.lan
+#    换成 external: true + name: 你的网络名，见 README-Docker.md。
